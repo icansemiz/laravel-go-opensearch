@@ -1,6 +1,10 @@
 name: Tests
 
-on: [push, pull_request]
+on:
+  push:
+    branches-ignore: [badges]
+    tags: ['v*']
+  pull_request:
 
 permissions:
   contents: read
@@ -8,8 +12,12 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      coverage: ${{ steps.coverage.outputs.percent }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -17,4 +25,57 @@ jobs:
       - run: go mod tidy -diff
       - run: test -z "$(gofmt -l .)"
       - run: go vet -tags=integration,benchmark ./...
-      - run: go test -race -cover ./...
+      - run: go test -race -count=1 -coverprofile=coverage.out ./...
+      - name: Require 100% statement coverage
+        id: coverage
+        run: awk -f .github/scripts/coverage.awk coverage.out
+
+  badge:
+    needs: test
+    # Publish a measured drop too, but never give pull requests a write token.
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+          github.ref == 'refs/heads/main' && needs.test.outputs.coverage != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: coverage-badge
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publish coverage for the current main commit
+        env:
+          PERCENT: ${{ needs.test.outputs.coverage }}
+        run: |
+          set -euo pipefail
+          [[ "$PERCENT" =~ ^(100|[0-9]{1,2}(\.[0-9]{1,2})?)$ ]]
+          refs=$(git ls-remote --heads origin main badges)
+          if [[ "$(awk '$2 == "refs/heads/main" {print $1}' <<< "$refs")" != "$GITHUB_SHA" ]]; then
+            echo "A newer commit is on main. Skipping this badge."
+            exit 0
+          fi
+
+          if grep -q 'refs/heads/badges$' <<< "$refs"; then
+            git fetch --depth=1 origin refs/heads/badges
+            git switch --detach FETCH_HEAD
+          else
+            git switch --orphan badges
+          fi
+
+          color="#e05d44"
+          if [[ "$PERCENT" == 100 ]]; then color="#4c1"; fi
+          cat > coverage.svg <<EOF
+          <svg xmlns="http://www.w3.org/2000/svg" width="130" height="20" role="img" aria-label="coverage: $PERCENT%">
+            <title>Statement coverage: $PERCENT%</title>
+            <rect width="130" height="20" rx="3" fill="#555"/>
+            <path fill="$color" d="M66 0h61q3 0 3 3v14q0 3-3 3H66z"/>
+            <g fill="#fff" text-anchor="middle" font-family="Verdana,sans-serif" font-size="11">
+              <text x="33" y="14">coverage</text>
+              <text x="98" y="14">$PERCENT%</text>
+            </g>
+          </svg>
+          EOF
+          git add -- coverage.svg
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "ci(coverage): update statement coverage badge to $PERCENT%"
+          git push origin HEAD:refs/heads/badges

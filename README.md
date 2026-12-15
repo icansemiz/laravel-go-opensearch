@@ -4,7 +4,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/icansemiz/laravel-go-opensearch.svg)](https://pkg.go.dev/github.com/icansemiz/laravel-go-opensearch)
 [![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](go.mod)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE.md)
-[![v0.1.0 statement coverage 100%](https://img.shields.io/badge/v0.1.0%20coverage-100%25-brightgreen)](#tests)
+[![Statement coverage on main](https://raw.githubusercontent.com/icansemiz/laravel-go-opensearch/badges/coverage.svg)](#tests)
 
 Search your Laravel for Go models with OpenSearch using `search.Query[T]`. The package synchronizes model changes, indexes existing rows in batches and supports cursor pagination. You can rebuild an index while searches continue through its alias.
 
@@ -260,11 +260,11 @@ For example, after changing a filter, run `go test ./internal/query` to check th
 
 ## Tests
 
-The coverage badge records statement coverage measured for v0.1.0 with the default test suite. To measure your checkout, run these commands from the module root.
+CI requires 100% statement coverage from the default test suite. The badge shows the latest measurement on `main`. To reproduce the check, run these commands from the module root.
 
 ```sh
 go test -race -count=1 -coverprofile=coverage.out ./...
-go tool cover -func=coverage.out
+awk -f .github/scripts/coverage.awk coverage.out
 go vet -tags=integration,benchmark ./...
 ```
 

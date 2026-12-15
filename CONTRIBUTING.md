@@ -34,8 +34,13 @@ go mod verify
 go mod tidy -diff
 test -z "$(gofmt -l .)"
 go vet -tags=integration,benchmark ./...
-go test -race -cover ./...
+go test -race -count=1 -coverprofile=coverage.out ./...
+awk -f .github/scripts/coverage.awk coverage.out
 ```
+
+The check fails on any uncovered statement, even when rounding would display 100%. Run `go tool cover -html=coverage.out` to see missed code. Only pushes to `main` can publish the measured percentage to the `badges` branch.
+
+[Dependabot](.github/dependabot.yml) checks Go modules and GitHub Actions weekly. Review its pull requests and the CI results before merging.
 
 ## Test against OpenSearch
 
