@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+
+subject=$(sed -n '1p' "$1")
+
+# Keep the subjects Git generates for merges, reverts and autosquash.
+case "$subject" in
+    "Merge "*|'Revert "'*'"'|"fixup! "*|"squash! "*|"amend! "*) exit 0 ;;
+esac
+
+pattern='^(feat|fix|perf|refactor|test|docs|build|ci|chore|style|revert)\([a-z][a-z0-9]*(-[a-z0-9]+)*\)!?: [a-z].*$'
+if ! printf '%s\n' "$subject" | LC_ALL=C grep -Eq "$pattern"; then
+    echo 'Expected type(scope): summary, e.g. fix(query): preserve sort order' >&2
+    echo 'See CONTRIBUTING.md for the allowed types and examples.' >&2
+    exit 1
+fi
+
+if [ "$(printf '%s' "$subject" | wc -m)" -gt 72 ]; then
+    echo 'Keep the commit subject within 72 characters.' >&2
+    exit 1
+fi
+
+case "$subject" in
+    *.|*[[:space:]])
+        echo 'Remove the trailing period or whitespace from the commit subject.' >&2
+        exit 1
+        ;;
+esac

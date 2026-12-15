@@ -1,0 +1,19 @@
+# Local environment and Go workspace
+.env
+.env.*
+!.env.example
+/go.work
+/go.work.sum
+
+# Test binaries and coverage reports
+*.test
+*.test.exe
+*.cover
+/coverage.out
+/coverage.html
+/coverage/
+
+# Local tools
+/.idea/
+/.vscode/
+.DS_Store
