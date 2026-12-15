@@ -1,4 +1,4 @@
-# Laravel Go OpenSearch
+# OpenSearch for Laravel Go
 
 [![Tests](https://github.com/icansemiz/laravel-go-opensearch/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/icansemiz/laravel-go-opensearch/actions/workflows/test.yml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/icansemiz/laravel-go-opensearch.svg)](https://pkg.go.dev/github.com/icansemiz/laravel-go-opensearch)
@@ -6,7 +6,9 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE.md)
 [![Statement coverage on main](https://raw.githubusercontent.com/icansemiz/laravel-go-opensearch/badges/coverage.svg)](#tests)
 
-Search your Laravel for Go models with OpenSearch using `search.Query[T]`. The package synchronizes model changes, indexes existing rows in batches and supports cursor pagination. You can rebuild an index while searches continue through its alias.
+A community-maintained OpenSearch driver for [Laravel for Go](https://github.com/laravel/go). It implements the `search.Engine` interface in [`go.laravel.com`](https://github.com/laravel/go-framework), so you can use Laravel's [search API](https://laravel.com/go/docs/search) to query your models with `search.Query[T]`.
+
+Import existing rows in batches, keep the index in sync with model changes, and page through results with a cursor. You can rebuild an index while searches continue through its alias.
 
 [Quick start](#quick-start) · [Configuration](#configuration) · [Index management](#index-management) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
@@ -297,6 +299,10 @@ Run the opt-in benchmark only on a service with spare capacity. It creates a uni
 ```sh
 OPENSEARCH_TEST_URL=http://127.0.0.1:9200 go test -tags=benchmark -run '^TestMillionProducts$' -count=1 -timeout=30m -v ./integration
 ```
+
+## Acknowledgments
+
+[OpenAI Codex](https://openai.com/codex/) helped implement the driver, write tests, and prepare the documentation.
 
 ## License
 
