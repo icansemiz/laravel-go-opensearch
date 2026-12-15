@@ -1,0 +1,303 @@
+# Laravel Go OpenSearch
+
+[![Tests](https://github.com/icansemiz/laravel-go-opensearch/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/icansemiz/laravel-go-opensearch/actions/workflows/test.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/icansemiz/laravel-go-opensearch.svg)](https://pkg.go.dev/github.com/icansemiz/laravel-go-opensearch)
+[![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](go.mod)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE.md)
+[![v0.1.0 statement coverage 100%](https://img.shields.io/badge/v0.1.0%20coverage-100%25-brightgreen)](#tests)
+
+Search your Laravel for Go models with OpenSearch using `search.Query[T]`. The package synchronizes model changes, indexes existing rows in batches and supports cursor pagination. You can rebuild an index while searches continue through its alias.
+
+[Quick start](#quick-start) · [Configuration](#configuration) · [Index management](#index-management) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+
+## Install
+
+Run this command from the directory containing your application's `go.mod`.
+
+```sh
+go get github.com/icansemiz/laravel-go-opensearch@v0.1.0
+```
+
+The module requires Go 1.27 and depends on `go.laravel.com` v0.3.0. We tested v0.1.0 with OpenSearch 2.19.8. This version supports text search. Semantic search, hybrid search and models with `SearchEmbeddingDimensions` are unsupported.
+
+To try a local checkout, follow the [workspace instructions](CONTRIBUTING.md#use-a-local-checkout-in-an-application).
+
+## Quick start
+
+### 1. Choose searchable fields
+
+Add search tags to an existing model. This example assumes a `products` table with the corresponding columns.
+
+```go
+package models
+
+type Product struct {
+    ID       int64  `json:"id"`
+    Name     string `json:"name" search:"text,weight=3,filterable,sortable"`
+    Category string `json:"category" search:"filterable"`
+    Price    int64  `json:"price" search:"filterable,sortable"`
+    Active   bool   `json:"active" search:"filterable"`
+}
+```
+
+Laravel sends the primary key and tagged fields to the engine. A model can also supply a custom document through `SearchDocument`.
+
+### 2. Register the package
+
+Import `"github.com/icansemiz/laravel-go-opensearch"` in `bootstrap/app.go`. Add these entries to your existing `laravel.Options`, keeping any other packages and models.
+
+```go
+Packages:   []laravel.Package{opensearch.New()},
+Searchable: []any{models.Product{}},
+```
+
+### 3. Configure the application
+
+Add the following settings to `.env`. Use a different prefix for each application and environment that shares the cluster.
+
+```dotenv
+SEARCH_ENGINE=opensearch
+SEARCH_PREFIX=shop_dev_
+OPENSEARCH_HOST=http://127.0.0.1:9200
+```
+
+### 4. Index existing rows
+
+```sh
+go run . search:index Product
+go run . search:import Product
+```
+
+The first write also creates a missing index. Laravel syncs individual model changes after commit. Enable `SEARCH_QUEUE=true` with a running Laravel worker to queue synchronization. After bulk database updates that bypass model events, run an import.
+
+### 5. Query the model
+
+In a handler, import `"go.laravel.com/search"` and pass the request as the context.
+
+```go
+products, err := search.Query[models.Product]("red app").
+    WhereEq("active", true).
+    WhereGe("price", 10).
+    OrderBy("price").
+    Paginate(r, r.Page(20))
+if err != nil {
+    return web.Fail(err)
+}
+return web.JSON(products)
+```
+
+Use `Get(r)`, `First(r)` or `Keys(r)` for other result shapes. Laravel loads the matching models from the database in the order returned by OpenSearch.
+
+## Configuration
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `OPENSEARCH_HOST` | `http://localhost:9200` | HTTP or HTTPS base URL, optionally with a proxy path |
+| `OPENSEARCH_USERNAME` | empty | Basic authentication username |
+| `OPENSEARCH_PASSWORD` | empty | Basic authentication password |
+| `OPENSEARCH_TIMEOUT` | `30s` | Per-request Go duration |
+| `OPENSEARCH_SHARDS` | server default | Primary shards on creation or rebuild |
+| `OPENSEARCH_REPLICAS` | server default | Replica count, including zero |
+| `OPENSEARCH_REFRESH_INTERVAL` | server default | Index refresh interval, for example `1s` |
+| `OPENSEARCH_REFRESH` | `false` | Bulk write visibility, one of `false`, `wait_for` or `true` |
+
+Supply both credentials or leave both empty. Use HTTPS for authenticated connections. URLs containing credentials, query strings or fragments are rejected.
+
+The default refresh policy allows a delay between writes and searches. Use `wait_for` when the next search needs to see the write, or `true` to force a refresh for tests. See [OpenSearch bulk refresh policies](https://docs.opensearch.org/latest/api-reference/document-apis/bulk/#refresh).
+
+To override settings after the environment is read, pass a callback to `New`. For example, a custom `http.RoundTripper` can trust a private CA or sign requests.
+
+```go
+opensearch.New(func(cfg *opensearch.Config) {
+    cfg.Timeout = 15 * time.Second
+    cfg.Transport = transport
+})
+```
+
+### Settings managed by an application or admin panel
+
+All `OPENSEARCH_*` environment variables are optional. Set defaults in `New` or load overrides per operation with `Config.Resolve`. The resolver receives the Laravel context, the full index name (including `SEARCH_PREFIX`), and a private copy of the defaults. It can replace the host, credentials, timeout, transport, write refresh policy and native index settings. Use a trusted source for the destination and credentials.
+
+For example, an application can store desired settings as JSON in a `search_settings` table with a unique `index_name` and a `settings` text column. The application owns the table and decides who can edit each setting. This example imports `context`, `encoding/json/v2`, `errors`, `go.laravel.com/db` and the package.
+
+```go
+opensearch.New(func(cfg *opensearch.Config) {
+    cfg.Settings = opensearch.Settings{
+        "number_of_shards":   1,
+        "number_of_replicas": 0,
+        "refresh_interval":   "1s",
+        "max_result_window":  10000,
+    }
+    cfg.Resolve = func(ctx context.Context, index string, cfg *opensearch.Config) error {
+        if index == "" {
+            return nil // Cluster settings use the shared connection.
+        }
+        raw, err := db.Table("search_settings").
+            WhereEq("index_name", index).Value[string](ctx, "settings")
+        var missing *db.NotFoundError
+        if errors.As(err, &missing) {
+            return nil
+        }
+        if err != nil {
+            return err
+        }
+        return json.Unmarshal([]byte(raw), &cfg.Settings)
+    }
+})
+```
+
+For a busy application, cache this lookup and invalidate it in all processes when your admin panel saves changes. A rebuild resolves its configuration once. Ordinary searches pick up changes on the next operation. Laravel owns the engine selection, prefix and queue configuration at application startup.
+
+Access the engine from an authorized handler, job or command with `engine := opensearch.From(ctx)`. Use a server-selected index name such as `shop_dev_products`.
+
+| Go API | Purpose |
+| --- | --- |
+| `engine.Configuration(ctx, name)` | Read desired configuration with a password-presence flag and no connection password |
+| `engine.IndexSettings(ctx, name)` | Inspect live explicit settings, including server-generated metadata |
+| `engine.UpdateIndexSettings(ctx, name, patch)` | Apply dynamic settings immediately. A nil value resets a setting |
+| `opensearch.Reindex(ctx, "Product")` | Read desired settings, build a replacement and switch the alias |
+| `engine.ClusterSettings(ctx)` | Inspect persistent, transient and default cluster settings |
+| `engine.UpdateClusterSettings(ctx, patch)` | Explicitly patch persistent or transient settings across the entire cluster |
+
+```go
+err := engine.UpdateIndexSettings(ctx, "shop_dev_products", opensearch.Settings{
+    "number_of_replicas": 1,
+    "refresh_interval":   "5s",
+})
+```
+
+Persist desired values for future rebuilds in your application too. Send only the edited settings. Never replay a GET response as a patch. `Config.Settings` accepts native creation settings, including nested analysis definitions. Known static changes such as primary shard count return `opensearch.ErrReindexRequired` from the update method. Save the new value and run a rebuild. The server validates additional version-specific [index settings](https://docs.opensearch.org/2.19/install-and-configure/configuring-opensearch/index-settings/).
+
+No routes or admin privileges are installed. Allow-list editable fields and authorize cluster operations separately. Keep privileged connections on the server. Give the admin panel only the values it needs. Some [cluster settings](https://docs.opensearch.org/latest/api-reference/cluster-api/cluster-settings/) require node configuration and a restart.
+
+## Search behavior
+
+- `text`, `prefix` and `fulltext` use [multi-match boolean prefix queries](https://docs.opensearch.org/latest/query-dsl/full-text/multi-match/#boolean-prefix). All terms must match within a field, with the final term treated as a prefix. `weight=N` boosts the field. Blank queries list all documents that pass the filters.
+- All eight Laravel comparison and list filters are supported. Use `WhereEq("category", nil)` or `WhereNe("category", nil)` for nullable fields. Negative comparisons exclude missing values. Empty `WhereIn` matches nothing and empty `WhereNotIn` matches everything.
+- The default order is relevance, followed by descending primary key for ties. Explicit sorts replace relevance. Pagination uses `from` and `size` and is subject to the index's result window. `Paginate` requests an exact count.
+- Searchable text that also supports filtering or sorting has a case-sensitive `.keyword` subfield. Other strings use `keyword`, integers and Unix timestamps use signed `long`, floats use `double`, and booleans use `boolean`.
+- Laravel's [search guide](https://laravel.com/go/docs/search) covers model scopes, searchable documents, queues and model events.
+
+### Deep pagination
+
+Use `CursorPaginate` to move forward beyond the standard result window. Pass an empty cursor initially, then send the previous page's `Next` with the same query and sort. Stop when `Next` is empty.
+
+```go
+query := search.Query[models.Product]("apple").WhereEq("active", true).OrderBy("price")
+page, err := opensearch.CursorPaginate(r, query, 50, cursor)
+if err != nil {
+    return web.Fail(err)
+}
+return web.JSON(page)
+```
+
+The cursor contains the last hit's exact sort values. The driver appends the primary key for ties and requests one extra hit to determine whether there is another page. Keep page size between 1 and 9,999 and below the index result window. The helper owns `from`, `size`, `sort` and `search_after`. [Live search_after](https://docs.opensearch.org/2.19/search-plugins/searching-data/paginate/) reflects changes between requests. Apply the same access filters on every request, even when the caller provides a cursor.
+
+### Aggregations and native options
+
+Use `Options` to provide top-level OpenSearch request fields and `Raw` for the engine response. The driver disables `_source` by default. A missing index yields a nil raw response.
+
+```go
+raw, err := search.Query[models.Product]("apple").
+    WhereEq("active", true).
+    Options(map[string]any{
+        "size": 0,
+        "aggs": map[string]any{
+            "categories": map[string]any{
+                "terms": map[string]any{"field": "category"},
+            },
+        },
+    }).Raw(r)
+```
+
+Only pass trusted options. Overriding `query` replaces the generated query, including all filters and tenant constraints.
+
+## Index management
+
+The final index name includes `SEARCH_PREFIX`. Use 1–236 lowercase ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit. The generation suffix uses 19 additional bytes. The driver rejects wildcard expressions and multiple index names.
+
+| Command | Effect |
+| --- | --- |
+| `search:index Product` | Creates a managed index or syncs mappings, configured replicas and refresh interval |
+| `opensearch:reindex Product` | Builds a replacement and switches the alias |
+| `search:import Product` | Upserts current rows in batches |
+| `search:import Product --fresh` | Removes all documents before importing current rows |
+| `search:flush Product` | Removes every document and retains the mapping |
+| `search:delete-index Product` | Drops the index and its mapping |
+
+Run `search:index` and reimport after adding fields. For [incompatible mapping changes](https://docs.opensearch.org/latest/api-reference/index-apis/put-mapping/), create and populate a new index before switching traffic. Keep a dedicated index for each model.
+
+### Rebuild while serving searches
+
+New indexes use a stable write alias such as `shop_dev_products` pointing to one generated index. Run `go run . opensearch:reindex Product` to change shards, apply incompatible mappings or rebuild from the database while keeping search available. In an admin panel, schedule the equivalent `opensearch.Reindex(ctx, "Product")` in a background job.
+
+1. The driver snapshots primary shard sequence numbers and creates a separate generation using the current settings and model tags.
+2. Laravel imports the model synchronously in batches of 500, respecting `SearchIndexed` and `SearchDocument`. The driver refreshes the new index and verifies its document count.
+3. It briefly blocks writes on the old generation, checks for concurrent writes, then makes an [atomic alias change](https://docs.opensearch.org/2.19/api-reference/index-apis/alias/). Reads remain available. Fully blocked bulk requests retry briefly.
+4. It restores the old write setting and reports both physical index names. Check the new index, then use `search:delete-index <previous-physical-name>` to reclaim disk space. Budget for both copies. The retained index stops receiving updates after the switch.
+
+If the live index changes during import, the rebuild aborts and keeps the original alias. For busy catalogs use `SEARCH_QUEUE=true` with a durable queue. Pause the relevant queue with `queue:pause`, wait for in-flight syncs to finish, rebuild once, then use `queue:continue` even if the command fails. Queued syncs re-read the database. Run one rebuild per index at a time. If the alias response is lost, inspect the alias before deleting anything. After a hard process kill during cutover, check the old generation's `index.blocks.write` setting.
+
+The command requires an existing managed alias and permissions for index creation, stats, settings, write blocks and aliases. It refuses to delete or convert a legacy concrete index in place. To migrate one, prepare a separate application configuration with a new prefix, create and populate its indexes, then switch the application to that prefix.
+
+## Contributing
+
+See the [contribution guide](CONTRIBUTING.md) for local setup, checks and pull requests.
+
+The module has one public import path, `github.com/icansemiz/laravel-go-opensearch`. Application code uses the root package. Each internal package owns its implementation and tests.
+
+| Location | Responsibility |
+| --- | --- |
+| [Root package](.) | Laravel registration, engine methods, configuration, pagination and the reindex command |
+| [internal/query](internal/query) | Query translation, filters, sorting, hit parsing and cursor tokens |
+| [internal/bulk](internal/bulk) | NDJSON encoding, per-document results and retries for blocked batches |
+| [internal/indices](internal/indices) | Mappings, index generations, alias swaps and shard checks |
+| [internal/client](internal/client) | HTTP requests, index name validation and OpenSearch errors |
+| [internal/testapp](internal/testapp) | Shared Laravel test application, product model and SQLite schema |
+| [integration](integration) | Tests and benchmarks that use a running OpenSearch service |
+
+For example, after changing a filter, run `go test ./internal/query` to check the generated queries, then `go test ./...` to check the Laravel integration with HTTP fakes.
+
+## Tests
+
+The coverage badge records statement coverage measured for v0.1.0 with the default test suite. To measure your checkout, run these commands from the module root.
+
+```sh
+go test -race -count=1 -coverprofile=coverage.out ./...
+go tool cover -func=coverage.out
+go vet -tags=integration,benchmark ./...
+```
+
+The default suite uses SQLite in memory and Laravel HTTP fakes. To exercise a running local OpenSearch service, run the integration suite.
+
+```sh
+OPENSEARCH_TEST_URL=http://127.0.0.1:9200 go test -tags=integration -race -count=1 -coverpkg=./... -coverprofile=coverage.out ./...
+go tool cover -func=coverage.out
+```
+
+Each integration test creates a random `laravel_go_test_<random>_products` index, checks it was missing before the test, and deletes it on exit. Set `OPENSEARCH_TEST_USERNAME` and `OPENSEARCH_TEST_PASSWORD` when required.
+
+## One million synthetic products
+
+A single local run on OpenSearch 2.19.8 used one primary shard, zero replicas, a one-second refresh interval and a local in-memory SQLite database. Each document held an integer key, short generated name, category, price and active flag.
+
+| Measurement | Result |
+| --- | ---: |
+| `search:import` and final refresh | 47.33 s |
+| Average indexing throughput | 21,128 products/s |
+| Primary store immediately after import | 73.82 MiB |
+| Median query latency | 8.97 ms |
+| p95 query latency | 13.62 ms |
+| p99 query latency | 15.60 ms |
+
+The test excludes seed generation and index creation. After 10 warmups, it measures 100 sequential `Get` calls with a brand and prefix query, two filters and 20 models loaded from SQLite. It also checks 11,000 consecutive keys through cursor pages. The store metric excludes the translog and replicas. Document complexity, concurrency, storage and network latency affect real deployments.
+
+Run the opt-in benchmark only on a service with spare capacity. It creates a unique temporary index and removes it on exit.
+
+```sh
+OPENSEARCH_TEST_URL=http://127.0.0.1:9200 go test -tags=benchmark -run '^TestMillionProducts$' -count=1 -timeout=30m -v ./integration
+```
+
+## License
+
+[MIT](LICENSE.md)
