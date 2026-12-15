@@ -10,7 +10,7 @@ A community-maintained OpenSearch driver for [Laravel for Go](https://github.com
 
 Import existing rows in batches, keep the index in sync with model changes, and page through results with a cursor. You can rebuild an index while searches continue through its alias.
 
-[Quick start](#quick-start) · [Configuration](#configuration) · [Index management](#index-management) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [Configuration](#configuration) · [Index management](#index-management) · [Benchmarks](#one-million-synthetic-products) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ## Install
 
@@ -281,23 +281,20 @@ Each integration test creates a random `laravel_go_test_<random>_products` index
 
 ## One million synthetic products
 
-A single local run on OpenSearch 2.19.8 used one primary shard, zero replicas, a one-second refresh interval and a local in-memory SQLite database. Each document held an integer key, short generated name, category, price and active flag.
+On a single local OpenSearch node, importing one million products took **50.30 seconds** (median of three runs). Across those imports the driver indexed **19,919 products/s**. With 100 concurrent workers, the driver completed **30,000 searches with zero failures** at **1,793 queries/s** across three rounds.
 
-| Measurement | Result |
-| --- | ---: |
-| `search:import` and final refresh | 47.33 s |
-| Average indexing throughput | 21,128 products/s |
-| Primary store immediately after import | 73.82 MiB |
-| Median query latency | 8.97 ms |
-| p95 query latency | 13.62 ms |
-| p99 query latency | 15.60 ms |
+| Workload | Measured calls | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: | ---: |
+| Sequential | 3 × 100 | 8.02 ms | 14.16 ms | 17.02 ms |
+| 100 workers | 3 × 10,000 | 50.37 ms | 77.03 ms | 88.96 ms |
 
-The test excludes seed generation and index creation. After 10 warmups, it measures 100 sequential `Get` calls with a brand and prefix query, two filters and 20 models loaded from SQLite. It also checks 11,000 consecutive keys through cursor pages. The store metric excludes the translog and replicas. Document complexity, concurrency, storage and network latency affect real deployments.
+Each latency value is the median of three per-round percentiles. Each `Get` call searches a brand and prefix with two filters and loads 20 models from in-memory SQLite. The test uses a fixed set of 100 queries and excludes application HTTP handling.
 
-Run the opt-in benchmark only on a service with spare capacity. It creates a unique temporary index and removes it on exit.
+[See the environment, individual runs and test output](benchmarks/2026-12-15.md). Run these opt-in tests separately on a local service with spare capacity. Each creates and removes its own temporary index.
 
 ```sh
 OPENSEARCH_TEST_URL=http://127.0.0.1:9200 go test -tags=benchmark -run '^TestMillionProducts$' -count=1 -timeout=30m -v ./integration
+OPENSEARCH_TEST_URL=http://127.0.0.1:9200 go test -tags=benchmark -run '^TestMillionProductsConcurrent$' -count=1 -timeout=30m -v ./integration
 ```
 
 ## Acknowledgments

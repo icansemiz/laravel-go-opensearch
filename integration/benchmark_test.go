@@ -3,14 +3,18 @@
 package integration_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"go.laravel.com/db"
 	"go.laravel.com/httpclient"
+	"go.laravel.com/laraveltest"
 	"go.laravel.com/pagination"
 	"go.laravel.com/search"
 
@@ -18,8 +22,8 @@ import (
 	"github.com/icansemiz/laravel-go-opensearch/internal/testapp"
 )
 
-func TestMillionProducts(t *testing.T) {
-	client, name := liveApp(t, "false")
+func indexMillionProducts(t *testing.T, client *laraveltest.Client, name string) {
+	t.Helper()
 	ctx := client.Context()
 	const count = 1_000_000
 	// Seed outside the measurement and bypass model events to exercise search:import.
@@ -32,7 +36,6 @@ func TestMillionProducts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { client.Command("search:delete-index Product").AssertSuccessful() }()
 	client.Command("search:index Product").AssertSuccessful()
 	api := httpclient.BaseURL(os.Getenv("OPENSEARCH_TEST_URL")).EnsureSuccessful()
 	if username := os.Getenv("OPENSEARCH_TEST_USERNAME"); username != "" {
@@ -72,16 +75,42 @@ func TestMillionProducts(t *testing.T) {
 		t.Fatalf("reading store size: %v", err)
 	}
 	t.Logf("primary store %.2f MiB", float64(stats.All.Primaries.Store.Bytes)/(1<<20))
+}
 
+func productSearch(ctx context.Context, brand int) (time.Duration, error) {
+	terms := fmt.Sprintf("Brand%03d Mod", brand)
+	q := search.Query[testapp.Product](terms).
+		WhereEq("active", true).WhereGe("price", 500).Limit(20)
+	start := time.Now()
+	items, err := q.Get(ctx)
+	elapsed := time.Since(start)
+	if err != nil {
+		return elapsed, err
+	}
+	if len(items) != 20 {
+		return elapsed, fmt.Errorf("%q returned %d models, want 20", terms, len(items))
+	}
+	seen := make(map[int64]bool, len(items))
+	for _, item := range items {
+		if seen[item.ID] || !item.Active || item.Price < 500 || !strings.HasPrefix(item.Name, terms) {
+			return elapsed, fmt.Errorf("%q returned an unexpected or duplicate product %d", terms, item.ID)
+		}
+		seen[item.ID] = true
+	}
+	return elapsed, nil
+}
+
+func TestMillionProducts(t *testing.T) {
+	client, name := liveApp(t, "false")
+	defer func() { client.Command("search:delete-index Product").AssertSuccessful() }()
+	indexMillionProducts(t, client, name)
+
+	ctx := client.Context()
 	var latency []time.Duration
 	for i := -10; i < 100; i++ {
-		q := search.Query[testapp.Product](fmt.Sprintf("Brand%03d Mod", (i+100)%100)).
-			WhereEq("active", true).WhereGe("price", 500).Limit(20)
-		begin := time.Now()
-		items, err := q.Get(ctx)
-		d := time.Since(begin)
-		if err != nil || len(items) != 20 {
-			t.Fatalf("query %d: %d results, %v", i, len(items), err)
+		d, err := productSearch(ctx, (i+100)%100)
+		if err != nil {
+			t.Fatalf("query %d: %v", i, err)
 		}
 		if i >= 0 {
 			latency = append(latency, d)
@@ -109,4 +138,62 @@ func TestMillionProducts(t *testing.T) {
 		cursor = next.Next
 	}
 	t.Logf("verified %d sequential IDs across the 10,000 result window", seen)
+}
+
+func TestMillionProductsConcurrent(t *testing.T) {
+	client, name := liveApp(t, "false")
+	defer func() { client.Command("search:delete-index Product").AssertSuccessful() }()
+	indexMillionProducts(t, client, name)
+
+	ctx := client.Context()
+	runSearchLoad(t, ctx, "warmup", 1)
+	for round := 1; round <= 3; round++ {
+		runSearchLoad(t, ctx, fmt.Sprintf("round %d", round), 100)
+	}
+}
+
+func runSearchLoad(t *testing.T, ctx context.Context, label string, perWorker int) {
+	t.Helper()
+	const workers = 100
+	n := workers * perWorker
+	latency := make([]time.Duration, n)
+	failures := make([]error, n)
+
+	var ready, done sync.WaitGroup
+	ready.Add(workers)
+	start := make(chan struct{})
+	for worker := range workers {
+		done.Go(func() {
+			ready.Done()
+			<-start
+			for i := range perWorker {
+				// Each worker starts with a different brand and owns its result slots.
+				slot := worker*perWorker + i
+				latency[slot], failures[slot] = productSearch(ctx, (worker+i)%100)
+			}
+		})
+	}
+	ready.Wait()
+	begin := time.Now()
+	close(start)
+	done.Wait()
+	elapsed := time.Since(begin)
+
+	var first error
+	failed := 0
+	for _, err := range failures {
+		if err != nil {
+			failed++
+			if first == nil {
+				first = err
+			}
+		}
+	}
+	t.Logf("%s: %d workers, %d Get calls in %v, %d failed, %.2f successful queries/s",
+		label, workers, n, elapsed, failed, float64(n-failed)/elapsed.Seconds())
+	if failed > 0 {
+		t.Fatalf("%s: first failure: %v", label, first)
+	}
+	slices.Sort(latency)
+	t.Logf("%s: p50=%v p95=%v p99=%v", label, latency[n/2-1], latency[n*95/100-1], latency[n*99/100-1])
 }
