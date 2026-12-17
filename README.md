@@ -22,9 +22,6 @@ go get github.com/icansemiz/laravel-go-opensearch@v0.1.1
 
 Version 0.1.1 requires Go 1.27.1 or later and depends on `go.laravel.com` v0.3.0. We tested with OpenSearch 2.19.8. This version supports text search. Semantic search, hybrid search and models with `SearchEmbeddingDimensions` are unsupported.
 
-> [!WARNING]
-> In v0.1.0, `search:flush` and `search:import --fresh` can erase documents from every index behind a shared alias. Upgrade to v0.1.1 before running these commands. Check [maintenance permissions and alias requirements](#choosing-an-index-for-maintenance). Existing driver-managed indexes need no rebuild for this upgrade.
-
 See the [v0.1.1 changelog](CHANGELOG.md#v011) for the full list of fixes. To try a local checkout, follow the [workspace instructions](CONTRIBUTING.md#use-a-local-checkout-in-an-application).
 
 ## Quick start
