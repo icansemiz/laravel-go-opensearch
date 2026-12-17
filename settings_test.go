@@ -81,11 +81,33 @@ func TestRuntimeConfiguration(t *testing.T) {
 	}
 }
 
+func TestConfigurationIsolatesNestedSettings(t *testing.T) {
+	engine, err := opensearch.NewEngine(opensearch.Config{Settings: opensearch.Settings{
+		"analysis.analyzer.default.filter": []string{"lowercase", "asciifolding"},
+		"number_of_shards":                 2,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		cfg, err := engine.Configuration(t.Context(), "products")
+		if err != nil {
+			t.Fatal(err)
+		}
+		filters := cfg.Settings["analysis.analyzer.default.filter"].([]any)
+		if filters[0] != "lowercase" || cfg.Settings["number_of_shards"] != 2 {
+			t.Fatalf("configuration leaked between calls: %v", cfg.Settings)
+		}
+		filters[0] = "changed"
+		delete(cfg.Settings, "number_of_shards")
+	}
+}
+
 func TestSettingsValidation(t *testing.T) {
 	for _, settings := range []opensearch.Settings{
 		{"refresh_interval": nil}, {"invalid": make(chan int)}, {"max_result_window": jsontext.Value("1e9999")},
 		{"number_of_shards": 0}, {"number_of_replicas": -1}, {"number_of_shards": 2.5},
-		{"index.number_of_shards": "3", "number_of_shards": 3}, {"index.*": nil},
+		{"index.number_of_shards": "3", "number_of_shards": 3}, {"index.*": nil}, {"index.index.number_of_shards": 1},
 	} {
 		if _, err := opensearch.NewEngine(opensearch.Config{Settings: settings}); err == nil {
 			t.Errorf("accepted %v", settings)
@@ -98,7 +120,26 @@ func TestSettingsValidation(t *testing.T) {
 	if !errors.Is(err, opensearch.ErrReindexRequired) {
 		t.Fatalf("got %v", err)
 	}
+	if err := engine.UpdateIndexSettings(client.Context(), "products", opensearch.Settings{"index.index.number_of_shards": 2}); err == nil {
+		t.Fatal("accepted a repeated index prefix")
+	}
 	fake.AssertNothingSent()
+}
+
+func TestUpdateIndexSettingsPinsManagedGeneration(t *testing.T) {
+	client := testapp.New(t)
+	fake := httpclienttest.New(client).Respond("*", httpclienttest.NewSequence(
+		managedAlias(), httpclienttest.Text(`{"acknowledged":true}`),
+	))
+	ctx := client.Context()
+	if err := opensearch.From(ctx).UpdateIndexSettings(ctx, "tests_products", opensearch.Settings{"index.refresh_interval": nil}); err != nil {
+		t.Fatal(err)
+	}
+	fake.AssertSentCount(2)
+	fake.AssertSent(func(r *httpclienttest.Request) bool {
+		return r.Method == "PUT" && strings.HasSuffix(r.URL, "/"+oldIndex+"/_settings") &&
+			string(r.Body) == `{"index":{"refresh_interval":null}}`
+	})
 }
 
 func TestClusterAdministration(t *testing.T) {

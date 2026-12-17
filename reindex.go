@@ -113,14 +113,14 @@ func (task *reindexTask) run(ctx context.Context, engine *Engine, index *search.
 	if err != nil {
 		return err
 	}
-	if shards, ok := settings["number_of_shards"].(int); ok && len(before) != shards {
+	if shards, ok := settings["number_of_shards"].(int); !ok || len(before) != shards {
 		return fmt.Errorf("opensearch: missing primary shards for %s", old)
 	}
 	if fmt.Sprint(settings["blocks.write"]) == "true" {
 		return fmt.Errorf("opensearch: %s is already write-blocked", old)
 	}
 	defer func() {
-		unblock := e.UpdateIndexSettings(context.WithoutCancel(ctx), old, Settings{"blocks.write": settings["blocks.write"]})
+		unblock := e.applyIndexSettings(context.WithoutCancel(ctx), old, Settings{"blocks.write": settings["blocks.write"]})
 		err = errors.Join(err, unblock)
 	}()
 	if err := e.indices.BlockWrites(ctx, old); err != nil {

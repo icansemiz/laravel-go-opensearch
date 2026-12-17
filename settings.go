@@ -34,7 +34,7 @@ func normalize(input Settings, patch bool) (Settings, error) {
 	}
 	for name, value := range cloned {
 		key := strings.TrimPrefix(name, "index.")
-		if key == "" || key == "index" || strings.ContainsAny(key, "*?") {
+		if key == "" || key == "index" || strings.HasPrefix(key, "index.") || strings.ContainsAny(key, "*?") {
 			return nil, fmt.Errorf("opensearch: use an explicit setting name, got %q", name)
 		}
 		if _, exists := out[key]; exists {
@@ -65,6 +65,31 @@ func normalize(input Settings, patch bool) (Settings, error) {
 	return out, nil
 }
 
+// Normalized defaults contain only JSON objects, arrays and scalar values.
+// Copy the mutable parts before exposing them to a resolver or caller.
+func cloneSettings(input map[string]any) map[string]any {
+	out := make(map[string]any, len(input))
+	for key, value := range input {
+		out[key] = cloneValue(value)
+	}
+	return out
+}
+
+func cloneValue(value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		return cloneSettings(v)
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = cloneValue(item)
+		}
+		return out
+	default:
+		return value
+	}
+}
+
 // IndexSettings reads the explicit settings of one index or single-index alias.
 // Pass the full logical name, including SEARCH_PREFIX.
 func (e *Engine) IndexSettings(ctx context.Context, name string) (Settings, error) {
@@ -90,7 +115,8 @@ func (e *Engine) IndexSettings(ctx context.Context, name string) (Settings, erro
 	return nil, fmt.Errorf("opensearch: %s must refer to exactly one index", name)
 }
 
-// UpdateIndexSettings applies a dynamic patch to a live index without closing it.
+// UpdateIndexSettings patches one dedicated concrete index or managed generation.
+// It rejects shared and external aliases before sending the patch.
 // Persist desired settings in the application as well for future rebuilds.
 func (e *Engine) UpdateIndexSettings(ctx context.Context, name string, changes Settings) error {
 	patch, err := normalize(changes, true)
@@ -101,7 +127,20 @@ func (e *Engine) UpdateIndexSettings(ctx context.Context, name string, changes S
 	if err != nil {
 		return err
 	}
-	body, err := resolved.api.Index(ctx, "PUT", name, "/_settings", map[string]any{"index": patch})
+	physical, err := resolved.indices.Current(ctx, name)
+	if err != nil {
+		return err
+	}
+	return resolved.applyIndexSettings(ctx, physical, patch)
+}
+
+// The caller has resolved the target and validated the patch. During a rebuild
+// the old generation may no longer own the alias when writes are restored.
+func (e *Engine) applyIndexSettings(ctx context.Context, name string, patch Settings) error {
+	if len(patch) == 0 {
+		return nil
+	}
+	body, err := e.api.Index(ctx, "PUT", name, "/_settings", map[string]any{"index": patch})
 	return client.Acknowledged(name, body, err)
 }
 
@@ -166,9 +205,8 @@ func (e *Engine) Configuration(ctx context.Context, index string) (Configuration
 		return Configuration{}, err
 	}
 	cfg := resolved.cfg
-	settings, err := normalize(cfg.Settings, false)
 	return Configuration{
 		Host: cfg.Host, Username: cfg.Username, HasPassword: cfg.Password != "", Timeout: cfg.Timeout.String(),
-		Refresh: cfg.Refresh, Settings: settings,
-	}, err
+		Refresh: cfg.Refresh, Settings: cloneSettings(cfg.Settings),
+	}, nil
 }

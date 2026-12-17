@@ -157,8 +157,8 @@ func ReadHits(body []byte, count bool) (search.Hits, error) {
 	}
 	total, _ := hits["total"].(object)
 	n, ok := total["value"].(float64)
-	if count && (!ok || total["relation"] == "gte") {
-		return search.Hits{}, errors.New("opensearch: pagination requires an exact hit count, set track_total_hits to true")
+	if count && (!ok || total["relation"] != "eq" || n < 0 || n != float64(int(n)) || raw["terminated_early"] == true) {
+		return search.Hits{}, errors.New("opensearch: pagination requires an exact hit count, enable track_total_hits and avoid early termination")
 	}
 	result := search.Hits{Raw: raw, Total: int(n), Keys: make([]string, len(rows))}
 	for i, row := range rows {

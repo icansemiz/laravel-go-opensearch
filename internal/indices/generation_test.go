@@ -14,10 +14,13 @@ func TestManagedAliasOwnership(t *testing.T) {
 	ctx, m, _ := newManager(t,
 		httpclienttest.Status(503), httpclienttest.Text("{"),
 		httpclienttest.Text(`{"third_party":{"aliases":{"catalog":{"is_write_index":true}}}}`),
+		httpclienttest.Text(`{"catalog":{}}`),
+		httpclienttest.Text(`{"`+name+`":{"aliases":{"catalog":{"is_write_index":true,"filter":{"term":{"public":true}}}}}}`),
+		httpclienttest.Text(`{"`+name+`":{"aliases":{"catalog":{"is_write_index":true},"other":{}}}}`),
 		httpclienttest.Text(`{"catalog":{"aliases":{}}}`),
 		httpclienttest.Text(`{"`+name+`":{"aliases":{"catalog":{"is_write_index":true}}}}`),
 	)
-	for _, want := range []string{"HTTP 503", "json", "external alias"} {
+	for _, want := range []string{"HTTP 503", "json", "external alias", "external alias", "external alias", "external alias"} {
 		got, err := m.Current(ctx, "catalog")
 		checkError(t, err, want)
 		if got != "" {
@@ -34,7 +37,7 @@ func TestManagedAliasOwnership(t *testing.T) {
 func TestShardAndCountVerification(t *testing.T) {
 	unavailable, bad := httpclienttest.Status(503), httpclienttest.Text("{")
 	ctx, m, _ := newManager(t,
-		unavailable, bad, httpclienttest.Text(`{"count":2,"_shards":{"failed":1}}`), httpclienttest.Text(`{"count":2,"_shards":{"failed":0}}`),
+		unavailable, bad, httpclienttest.Text(`{"count":2}`), httpclienttest.Text(`{"count":2,"_shards":{"failed":1}}`), httpclienttest.Text(`{"count":2,"_shards":{"failed":0}}`),
 		unavailable, bad, httpclienttest.Text(`{"indices":{}}`),
 		httpclienttest.Text(`{"indices":{"catalog":{"shards":{
 			"0":[
@@ -44,7 +47,7 @@ func TestShardAndCountVerification(t *testing.T) {
 			"1":[{"routing":{"primary":true},"seq_no":{"max_seq_no":-1}}]
 		}}}}`),
 	)
-	for _, want := range []string{"HTTP 503", "json", "verify", ""} {
+	for _, want := range []string{"HTTP 503", "json", "verify", "verify", ""} {
 		checkError(t, m.VerifyCount(ctx, "catalog", 2), want)
 	}
 	for _, want := range []string{"HTTP 503", "json", "missing primary"} {

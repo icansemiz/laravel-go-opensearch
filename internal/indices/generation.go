@@ -31,7 +31,7 @@ func (m Manager) Current(ctx context.Context, name string) (string, error) {
 	}
 	if len(reply) == 1 {
 		for physical, entry := range reply {
-			if name == physical && len(entry.Aliases) == 0 {
+			if name == physical && entry.Aliases != nil && len(entry.Aliases) == 0 {
 				return name, nil
 			}
 			id, ok := strings.CutPrefix(physical, name+"-v-")
@@ -53,13 +53,13 @@ func (m Manager) VerifyCount(ctx context.Context, name string, want int) error {
 	var reply struct {
 		Count  *int `json:"count"`
 		Shards struct {
-			Failed int `json:"failed"`
+			Failed *int `json:"failed"`
 		} `json:"_shards"`
 	}
 	if err := json.Unmarshal(body, &reply); err != nil {
 		return err
 	}
-	if reply.Count == nil || *reply.Count != want || reply.Shards.Failed != 0 {
+	if reply.Count == nil || *reply.Count != want || reply.Shards.Failed == nil || *reply.Shards.Failed != 0 {
 		return fmt.Errorf("opensearch: unable to verify all %d imported rows in %s", want, name)
 	}
 	return nil

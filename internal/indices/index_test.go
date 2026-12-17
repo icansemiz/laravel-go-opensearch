@@ -48,7 +48,7 @@ func TestMappingOnCreateAndUpdate(t *testing.T) {
 	if err := m.Create(ctx, index, name, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.UpdateMapping(ctx, index); err != nil {
+	if err := m.UpdateMapping(ctx, index.Name, index); err != nil {
 		t.Fatal(err)
 	}
 	req := fake.Sent()
@@ -78,16 +78,17 @@ func TestFlushResponses(t *testing.T) {
 	denied := httpclienttest.Status(403)
 	bad := httpclienttest.Text("{")
 	ctx, m, _ := newManager(t,
-		denied, bad, httpclienttest.Text(`{"_shards":{"failed":1}}`), httpclienttest.Text(`{"_shards":{"failed":0}}`),
-		denied, bad, httpclienttest.Text(`{"deleted":1,"timed_out":true}`), missing, httpclienttest.Text(`{"deleted":0}`),
+		denied, bad, httpclienttest.Text(`{"_shards":{}}`), httpclienttest.Text(`{"_shards":{"failed":1}}`), httpclienttest.Text(`{"_shards":{"failed":0}}`),
+		denied, bad, httpclienttest.Text(`{"deleted":1,"timed_out":true}`), httpclienttest.Text(`{"total":3,"deleted":1}`),
+		missing, httpclienttest.Text(`{"total":0,"deleted":0}`),
 		missing, httpclienttest.Text(`{"acknowledged":true}`),
 	)
 	index := &search.Index{Name: "catalog"}
-	for _, want := range []string{"HTTP 403", "invalid refresh", "failed on 1", ""} {
+	for _, want := range []string{"HTTP 403", "invalid refresh", "missing shard status", "failed on 1", ""} {
 		checkError(t, m.RefreshIndex(ctx, index.Name), want)
 	}
-	for _, want := range []string{"HTTP 403", "invalid delete-by-query", "incomplete flush", "", ""} {
-		checkError(t, m.DeleteAll(ctx, index), want)
+	for _, want := range []string{"HTTP 403", "invalid delete-by-query", "incomplete flush", "deleted 1 of 3", "", ""} {
+		checkError(t, m.DeleteAll(ctx, index.Name), want)
 	}
 	for _, want := range []bool{false, true} {
 		if removed, err := m.Drop(ctx, index.Name); err != nil || removed != want {

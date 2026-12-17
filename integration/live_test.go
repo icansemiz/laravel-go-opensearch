@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"go.laravel.com/config"
+	"go.laravel.com/httpclient"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/search"
 
@@ -44,4 +45,12 @@ func liveApp(t *testing.T, refresh string, options ...laraveltest.Option) (*lara
 	}
 	t.Logf("Using temporary index %sproducts", prefix)
 	return client, prefix + "products"
+}
+
+func liveAPI() *httpclient.Client {
+	api := httpclient.BaseURL(os.Getenv("OPENSEARCH_TEST_URL")).EnsureSuccessful()
+	if username := os.Getenv("OPENSEARCH_TEST_USERNAME"); username != "" {
+		api = api.BasicAuth(username, os.Getenv("OPENSEARCH_TEST_PASSWORD"))
+	}
+	return api
 }

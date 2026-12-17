@@ -75,7 +75,14 @@ func TestReadHits(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(hits.Keys, []string{"b", "a"}) || hits.Total != 3 || hits.Raw["took"] != float64(5) {
 		t.Fatalf("hits = %+v, error = %v", hits, err)
 	}
-	for _, data := range []string{"{", "{}", `{"timed_out":true}`, `{"hits":{"hits":[]}}`, `{"hits":{"total":{"value":1},"hits":[{}]}}`} {
+	for _, data := range []string{
+		"{", "{}", `{"timed_out":true}`, `{"hits":{"hits":[]}}`,
+		`{"hits":{"total":{"value":1,"relation":"eq"},"hits":[{}]}}`,
+		`{"hits":{"total":{"value":3},"hits":[]}}`,
+		`{"hits":{"total":{"value":-1,"relation":"eq"},"hits":[]}}`,
+		`{"hits":{"total":{"value":1.5,"relation":"eq"},"hits":[]}}`,
+		`{"terminated_early":true,"hits":{"total":{"value":3,"relation":"eq"},"hits":[]}}`,
+	} {
 		if _, err := query.ReadHits([]byte(data), true); err == nil {
 			t.Errorf("accepted incomplete response %q", data)
 		}

@@ -44,13 +44,15 @@ The check fails on any uncovered statement, even when rounding would display 100
 
 ## Test against OpenSearch
 
-For changes to requests, mappings or alias handling, exercise the affected path against a local test service. The integration suite creates uniquely named temporary indexes and removes them on cleanup.
+For changes to requests, mappings or alias handling, exercise the affected path against a local test service. The integration suite creates uniquely named temporary indexes and removes them on cleanup. The shared-alias test checks that maintenance commands refuse a two-index alias without deleting either document. Use a local test account with access to alias metadata and the temporary backing indexes.
 
 ```sh
 OPENSEARCH_TEST_URL=http://127.0.0.1:9200 go test -tags=integration -race -count=1 ./integration
 ```
 
 If the service requires credentials, set `OPENSEARCH_TEST_USERNAME` and `OPENSEARCH_TEST_PASSWORD` in your environment. Keep secrets and real customer records out of fixtures, logs and pull requests.
+
+Run the default suite and the live suite after changing an index management command. The default coverage check excludes live tests and benchmarks.
 
 The [million-product benchmark](README.md#one-million-synthetic-products) runs separately. Use it for performance work on a service with spare capacity.
 

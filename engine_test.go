@@ -51,6 +51,7 @@ func TestConcurrentIndexCreationAppliesMapping(t *testing.T) {
 	fake := httpclienttest.New(client).Respond("*", httpclienttest.NewSequence(
 		httpclienttest.Status(404),
 		httpclienttest.Text(`{"error":{"type":"resource_already_exists_exception"}}`).WithStatus(400),
+		httpclienttest.Text(`{"books":{"aliases":{}}}`),
 		httpclienttest.Text(`{"acknowledged":true}`),
 	))
 	index := &search.Index{
@@ -63,8 +64,8 @@ func TestConcurrentIndexCreationAppliesMapping(t *testing.T) {
 	if err := newEngine(t).SyncIndex(client.Context(), index); err != nil {
 		t.Fatal(err)
 	}
-	fake.AssertSentCount(3)
-	request := fake.Sent()[2]
+	fake.AssertSentCount(4)
+	request := fake.Sent()[3]
 	if request.URL != "https://search.test/books/_mapping" || request.Method != "PUT" ||
 		!reflect.DeepEqual(fake.Sent()[1].Data()["mappings"], request.Data()) {
 		t.Fatal("expected to apply the same mapping after a concurrent create")
@@ -129,11 +130,12 @@ func TestMissingIndex(t *testing.T) {
 func TestIncompleteFlush(t *testing.T) {
 	client := testapp.New(t)
 	httpclienttest.New(client).Respond("*", httpclienttest.NewSequence(
+		httpclienttest.Text(`{"products":{"aliases":{}}}`),
 		httpclienttest.Text(`{"_shards":{"failed":0}}`),
 		httpclienttest.Text(`{"deleted":2,"failures":[{"status":409}]}`),
 	))
-	if err := newEngine(t).Flush(client.Context(), &search.Index{Name: "products"}); err == nil {
-		t.Fatal("a partial flush must fail")
+	if err := newEngine(t).Flush(client.Context(), &search.Index{Name: "products"}); err == nil || !strings.Contains(err.Error(), "incomplete flush") {
+		t.Fatalf("expected a partial flush error, got %v", err)
 	}
 }
 

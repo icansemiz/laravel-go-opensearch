@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Check the target before `search:flush`, `search:import --fresh`, mapping updates and live index settings changes. Flushing a shared alias could previously clear multiple indexes. Maintenance now requires permission to read alias metadata and targets a single verified backing index.
+- Stop a flush or rebuild when shard verification is incomplete. Report version conflicts and incomplete deletions.
+- Reject repeated `index.` prefixes and keep nested settings isolated across configuration reads and resolver calls.
+- Reject early termination and invalid totals when pagination requires an exact hit count.
+- Document how to remove stale documents after bulk changes and how to reproduce the v0.1.0 benchmarks.
+
 ## v0.1.0
 
 First release of the OpenSearch driver for Laravel for Go.

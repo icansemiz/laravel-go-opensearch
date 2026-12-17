@@ -14,7 +14,7 @@ Import existing rows in batches, keep the index in sync with model changes, and 
 
 ## Install
 
-Run this command from the directory containing your application's `go.mod`.
+Run this command from the directory containing your application's `go.mod` to install the latest tagged release.
 
 ```sh
 go get github.com/icansemiz/laravel-go-opensearch@v0.1.0
@@ -22,7 +22,10 @@ go get github.com/icansemiz/laravel-go-opensearch@v0.1.0
 
 The module requires Go 1.27 and depends on `go.laravel.com` v0.3.0. We tested v0.1.0 with OpenSearch 2.19.8. This version supports text search. Semantic search, hybrid search and models with `SearchEmbeddingDimensions` are unsupported.
 
-To try a local checkout, follow the [workspace instructions](CONTRIBUTING.md#use-a-local-checkout-in-an-application).
+> [!WARNING]
+> In v0.1.0, `search:flush` and `search:import --fresh` can erase documents from every index behind a shared alias. Use a dedicated index per model and environment. Verify the target before clearing it. The [unreleased changes](CHANGELOG.md#unreleased) add checks for shared and external aliases.
+
+To test the unreleased changes in an application, follow the [workspace instructions](CONTRIBUTING.md#use-a-local-checkout-in-an-application).
 
 ## Quick start
 
@@ -70,7 +73,7 @@ go run . search:index Product
 go run . search:import Product
 ```
 
-The first write also creates a missing index. Laravel syncs individual model changes after commit. Enable `SEARCH_QUEUE=true` with a running Laravel worker to queue synchronization. After bulk database updates that bypass model events, run an import.
+The first write also creates a missing index. Laravel syncs individual model changes after commit. Enable `SEARCH_QUEUE=true` with a running Laravel worker to queue synchronization. For bulk writes that bypass model events, see [Synchronizing bulk changes](#synchronizing-bulk-changes).
 
 ### 5. Query the model
 
@@ -105,7 +108,7 @@ Use `Get(r)`, `First(r)` or `Keys(r)` for other result shapes. Laravel loads the
 
 Supply both credentials or leave both empty. Use HTTPS for authenticated connections. URLs containing credentials, query strings or fragments are rejected.
 
-The default refresh policy allows a delay between writes and searches. Use `wait_for` when the next search needs to see the write, or `true` to force a refresh for tests. See [OpenSearch bulk refresh policies](https://docs.opensearch.org/latest/api-reference/document-apis/bulk/#refresh).
+The default refresh policy allows a delay between writes and searches. Use `wait_for` when the next search needs to see the write, or `true` to force a refresh for tests. See [OpenSearch bulk refresh policies](https://docs.opensearch.org/2.19/api-reference/document-apis/bulk/).
 
 To override settings after the environment is read, pass a callback to `New`. For example, a custom `http.RoundTripper` can trust a private CA or sign requests.
 
@@ -168,15 +171,15 @@ err := engine.UpdateIndexSettings(ctx, "shop_dev_products", opensearch.Settings{
 })
 ```
 
-Persist desired values for future rebuilds in your application too. Send only the edited settings. Never replay a GET response as a patch. `Config.Settings` accepts native creation settings, including nested analysis definitions. Known static changes such as primary shard count return `opensearch.ErrReindexRequired` from the update method. Save the new value and run a rebuild. The server validates additional version-specific [index settings](https://docs.opensearch.org/2.19/install-and-configure/configuring-opensearch/index-settings/).
+Persist desired values for future rebuilds in your application too. Send only the edited settings. Never replay a GET response as a patch. `Config.Settings` accepts native creation settings, including nested analysis definitions. Use `number_of_replicas` or `index.number_of_replicas` for a given setting. Specify each setting once. Known static changes such as primary shard count return `opensearch.ErrReindexRequired` from the update method. Save the new value and run a rebuild. The server validates additional version-specific [index settings](https://docs.opensearch.org/2.19/install-and-configure/configuring-opensearch/index-settings/).
 
-No routes or admin privileges are installed. Allow-list editable fields and authorize cluster operations separately. Keep privileged connections on the server. Give the admin panel only the values it needs. Some [cluster settings](https://docs.opensearch.org/latest/api-reference/cluster-api/cluster-settings/) require node configuration and a restart.
+No routes or admin privileges are installed. Allow-list editable fields and authorize cluster operations separately. Keep privileged connections on the server. Give the admin panel only the values it needs. Some [cluster settings](https://docs.opensearch.org/2.19/api-reference/cluster-api/cluster-settings/) require node configuration and a restart.
 
 ## Search behavior
 
-- `text`, `prefix` and `fulltext` use [multi-match boolean prefix queries](https://docs.opensearch.org/latest/query-dsl/full-text/multi-match/#boolean-prefix). All terms must match within a field, with the final term treated as a prefix. `weight=N` boosts the field. Blank queries list all documents that pass the filters.
+- `text`, `prefix` and `fulltext` use [multi-match boolean prefix queries](https://docs.opensearch.org/2.19/query-dsl/full-text/multi-match/#boolean-prefix). All terms must match within a field, with the final term treated as a prefix. `weight=N` boosts the field. Blank queries list all documents that pass the filters.
 - All eight Laravel comparison and list filters are supported. Use `WhereEq("category", nil)` or `WhereNe("category", nil)` for nullable fields. Negative comparisons exclude missing values. Empty `WhereIn` matches nothing and empty `WhereNotIn` matches everything.
-- The default order is relevance, followed by descending primary key for ties. Explicit sorts replace relevance. Pagination uses `from` and `size` and is subject to the index's result window. `Paginate` requests an exact count.
+- The default order is relevance, followed by descending primary key for ties. Explicit sorts replace relevance. Pagination uses `from` and `size` and is subject to the index's result window. `Paginate` requests an exact count. Keep `track_total_hits` enabled and avoid `terminate_after` when paginating.
 - Searchable text that also supports filtering or sorting has a case-sensitive `.keyword` subfield. Other strings use `keyword`, integers and Unix timestamps use signed `long`, floats use `double`, and booleans use `boolean`.
 - Laravel's [search guide](https://laravel.com/go/docs/search) covers model scopes, searchable documents, queues and model events.
 
@@ -222,12 +225,40 @@ The final index name includes `SEARCH_PREFIX`. Use 1–236 lowercase ASCII lette
 | --- | --- |
 | `search:index Product` | Creates a managed index or syncs mappings, configured replicas and refresh interval |
 | `opensearch:reindex Product` | Builds a replacement and switches the alias |
-| `search:import Product` | Upserts current rows in batches |
-| `search:import Product --fresh` | Removes all documents before importing current rows |
+| `search:import Product` | Upserts eligible rows in batches of 500 and leaves stale documents in place |
+| `search:import Product --fresh` | Clears all documents before importing eligible rows. Search results can be empty or incomplete during the import |
 | `search:flush Product` | Removes every document and retains the mapping |
 | `search:delete-index Product` | Drops the index and its mapping |
 
-Run `search:index` and reimport after adding fields. For [incompatible mapping changes](https://docs.opensearch.org/latest/api-reference/index-apis/put-mapping/), create and populate a new index before switching traffic. Keep a dedicated index for each model.
+Run `search:index` and reimport after adding fields. For [incompatible mapping changes](https://docs.opensearch.org/2.19/api-reference/index-apis/put-mapping/), create and populate a new index before switching traffic. Keep a dedicated index for each model.
+
+### Choosing an index for maintenance
+
+Use `GET /shop_dev_products/_alias` to check the target. A managed alias points to one index named `shop_dev_products-v-<16 hex digits>` with `is_write_index` set to `true`. Keep that index dedicated to the alias.
+
+The **unreleased** driver checks the target before updating mappings or live index settings, flushing, or running a fresh import. It accepts a concrete index without aliases or a single managed alias. It refuses shared, filtered and external aliases. These operations need permission to read alias metadata and perform the requested operation on the backing index. Schedule maintenance operations one at a time for each index.
+
+### Synchronizing bulk changes
+
+A normal import sends the rows that currently match `SearchIndexed`. It cannot discover rows that were deleted or stopped matching the scope.
+
+- For bulk inserts or updates, call `search.Sync` with the affected models or a query that still finds all affected keys.
+- For bulk deletes, save the primary keys before deleting and pass models with those keys to `search.Sync` after the database commit. Laravel re-reads each row and removes missing or excluded keys from OpenSearch.
+- If the keys are unknown, use `opensearch:reindex Product` on a managed alias. Use `search:import Product --fresh` only when it is safe to clear the target first.
+
+For example, capture the product IDs in `deletedIDs` (an `[]int64`) before a bulk delete. After the transaction commits, use the application context to sync those keys.
+
+```go
+deleted := make([]models.Product, len(deletedIDs))
+for i, id := range deletedIDs {
+    deleted[i] = models.Product{ID: id}
+}
+if err := search.Sync(ctx, deleted); err != nil {
+    return err
+}
+```
+
+With `SEARCH_QUEUE=true`, the worker applies these changes asynchronously. See [Laravel's guide to writes that skip model events](https://laravel.com/go/docs/search#writes-that-skip-model-events).
 
 ### Rebuild while serving searches
 
@@ -277,18 +308,18 @@ OPENSEARCH_TEST_URL=http://127.0.0.1:9200 go test -tags=integration -race -count
 go tool cover -func=coverage.out
 ```
 
-Each integration test creates a random `laravel_go_test_<random>_products` index, checks it was missing before the test, and deletes it on exit. Set `OPENSEARCH_TEST_USERNAME` and `OPENSEARCH_TEST_PASSWORD` when required.
+Each integration test checks that its random `laravel_go_test_<random>_products` name is unused and removes the indexes it creates. The shared-alias test creates two temporary indexes and checks that both keep their documents. Set `OPENSEARCH_TEST_USERNAME` and `OPENSEARCH_TEST_PASSWORD` when required.
 
 ## One million synthetic products
 
-On a single local OpenSearch node, importing one million products took **50.30 seconds** (median of three runs). Across those imports the driver indexed **19,919 products/s**. With 100 concurrent workers, the driver completed **30,000 searches with zero failures** at **1,793 queries/s** across three rounds.
+With the v0.1.0 driver on a single local OpenSearch node, importing one million synthetic products took **50.30 seconds** (median of three runs). Across those imports the driver indexed **19,919 products/s**. With 100 concurrent workers, the driver completed **30,000 searches with zero failures** at **1,793 queries/s** across three rounds.
 
 | Workload | Measured calls | p50 | p95 | p99 |
 | --- | ---: | ---: | ---: | ---: |
 | Sequential | 3 × 100 | 8.02 ms | 14.16 ms | 17.02 ms |
 | 100 workers | 3 × 10,000 | 50.37 ms | 77.03 ms | 88.96 ms |
 
-Each latency value is the median of three per-round percentiles. Each `Get` call searches a brand and prefix with two filters and loads 20 models from in-memory SQLite. The test uses a fixed set of 100 queries and excludes application HTTP handling.
+Each latency value is the median of three per-round percentiles. Each `Get` call searches a brand and prefix with two filters and loads 20 models from in-memory SQLite. The test uses a fixed set of 100 queries and excludes application HTTP handling. These measurements describe this workload and do not establish a production capacity limit.
 
 [See the environment, individual runs and test output](benchmarks/2026-12-15.md). Run these opt-in tests separately on a local service with spare capacity. Each creates and removes its own temporary index.
 

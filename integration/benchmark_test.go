@@ -5,7 +5,6 @@ package integration_test
 import (
 	"context"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"go.laravel.com/db"
-	"go.laravel.com/httpclient"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/pagination"
 	"go.laravel.com/search"
@@ -37,10 +35,7 @@ func indexMillionProducts(t *testing.T, client *laraveltest.Client, name string)
 		t.Fatal(err)
 	}
 	client.Command("search:index Product").AssertSuccessful()
-	api := httpclient.BaseURL(os.Getenv("OPENSEARCH_TEST_URL")).EnsureSuccessful()
-	if username := os.Getenv("OPENSEARCH_TEST_USERNAME"); username != "" {
-		api = api.BasicAuth(username, os.Getenv("OPENSEARCH_TEST_PASSWORD"))
-	}
+	api := liveAPI()
 
 	started := time.Now()
 	client.Command("search:import Product").AssertSuccessful()

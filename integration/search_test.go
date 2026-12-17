@@ -3,6 +3,7 @@
 package integration_test
 
 import (
+	"context"
 	"testing"
 
 	"go.laravel.com/db"
@@ -39,7 +40,7 @@ func TestOpenSearchIntegration(t *testing.T) {
 	client.Command("search:index Product").AssertSuccessful()
 
 	second := client.Create(testapp.Products, func(p *testapp.Product) { p.Name = "Green apple" })
-	client.Create(testapp.Products, func(p *testapp.Product) { p.Name, p.Active, p.Price = "Pear", false, 80 })
+	pear := client.Create(testapp.Products, func(p *testapp.Product) { p.Name, p.Active, p.Price = "Pear", false, 80 })
 	client.AssertNothingReported()
 
 	apples := search.Query[testapp.Product]("app").WhereEq("active", true).WhereGe("price", 50).
@@ -92,6 +93,15 @@ func TestOpenSearchIntegration(t *testing.T) {
 	assertCount(all, 0)
 	client.Command("search:import Product").AssertSuccessful()
 	assertCount(all, 2)
+	if _, err := db.Exec(ctx, "DELETE FROM products WHERE id = ?", pear.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := search.Sync(ctx, testapp.Product{ID: pear.ID}); err != nil {
+		t.Fatal(err)
+	}
+	assertCount(all, 1)
+	client.Command("search:import Product --fresh").AssertSuccessful()
+	assertCount(all, 1)
 	client.Command("search:delete-index Product").AssertSuccessful()
 	if err := model.Delete(ctx, &first); err != nil {
 		t.Fatal(err)
@@ -99,5 +109,39 @@ func TestOpenSearchIntegration(t *testing.T) {
 	client.AssertNothingReported()
 	if raw, err := all.Raw(ctx); err != nil || raw != nil {
 		t.Fatalf("expected a missing test index after deletion, got %v, %v", raw, err)
+	}
+}
+
+func TestSharedAliasPreservesBothIndexes(t *testing.T) {
+	client, alias := liveApp(t, "true")
+	ctx, api := client.Context(), liveAPI()
+	targets := []string{alias + "-one", alias + "-two"}
+	for _, name := range targets {
+		_, err := api.JSON(map[string]any{
+			"settings": map[string]int{"number_of_shards": 1, "number_of_replicas": 0},
+			"aliases":  map[string]any{alias: map[string]any{}},
+		}).Put(ctx, "/"+name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if _, err := api.Delete(context.WithoutCancel(ctx), "/"+name); err != nil {
+				t.Errorf("removing %s: %v", name, err)
+			}
+		}()
+		if _, err := api.JSON(map[string]int{"id": 1}).Put(ctx, "/"+name+"/_doc/1?refresh=true"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, cmd := range []string{"search:flush Product", "search:import Product --fresh", "search:index Product"} {
+		client.Command(cmd).AssertFailed().AssertErrorOutputContains("ambiguous or external alias")
+	}
+	for _, name := range targets {
+		result, err := api.GetJSON[struct {
+			Count int `json:"count"`
+		}](ctx, "/"+name+"/_count")
+		if err != nil || result.Count != 1 {
+			t.Errorf("%s should still contain one document, got %v, %v", name, result, err)
+		}
 	}
 }

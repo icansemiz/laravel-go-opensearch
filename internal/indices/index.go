@@ -36,9 +36,9 @@ func (m Manager) Create(ctx context.Context, index *search.Index, name string, a
 	return client.Acknowledged(name, body, err)
 }
 
-func (m Manager) UpdateMapping(ctx context.Context, index *search.Index) error {
-	body, err := m.API.Index(ctx, "PUT", index.Name, "/_mapping", mapping(index))
-	return client.Acknowledged(index.Name, body, err)
+func (m Manager) UpdateMapping(ctx context.Context, name string, index *search.Index) error {
+	body, err := m.API.Index(ctx, "PUT", name, "/_mapping", mapping(index))
+	return client.Acknowledged(name, body, err)
 }
 
 func mapping(index *search.Index) object {
@@ -77,21 +77,24 @@ func (m Manager) RefreshIndex(ctx context.Context, name string) error {
 	}
 	var refresh struct {
 		Shards struct {
-			Failed int `json:"failed"`
+			Failed *int `json:"failed"`
 		} `json:"_shards"`
 	}
 	if err := json.Unmarshal(body, &refresh); err != nil {
 		return fmt.Errorf("opensearch: invalid refresh response: %w", err)
 	}
-	if refresh.Shards.Failed != 0 {
-		return fmt.Errorf("opensearch: refresh of %s failed on %d shards", name, refresh.Shards.Failed)
+	if refresh.Shards.Failed == nil {
+		return fmt.Errorf("opensearch: missing shard status for refresh of %s", name)
+	}
+	if *refresh.Shards.Failed != 0 {
+		return fmt.Errorf("opensearch: refresh of %s failed on %d shards", name, *refresh.Shards.Failed)
 	}
 
 	return nil
 }
 
-func (m Manager) DeleteAll(ctx context.Context, index *search.Index) error {
-	body, err := m.API.Index(ctx, "POST", index.Name, "/_delete_by_query?refresh=true", object{"query": object{"match_all": object{}}})
+func (m Manager) DeleteAll(ctx context.Context, name string) error {
+	body, err := m.API.Index(ctx, "POST", name, "/_delete_by_query?refresh=true", object{"query": object{"match_all": object{}}})
 	if err == client.ErrMissing {
 		return nil
 	}
@@ -99,15 +102,20 @@ func (m Manager) DeleteAll(ctx context.Context, index *search.Index) error {
 		return err
 	}
 	var result struct {
-		TimedOut bool  `json:"timed_out"`
-		Failures []any `json:"failures"`
-		Deleted  *int  `json:"deleted"`
+		TimedOut  bool  `json:"timed_out"`
+		Failures  []any `json:"failures"`
+		Deleted   *int  `json:"deleted"`
+		Total     *int  `json:"total"`
+		Conflicts int   `json:"version_conflicts"`
 	}
 	if err := json.Unmarshal(body, &result); err != nil {
 		return fmt.Errorf("opensearch: invalid delete-by-query response: %w", err)
 	}
-	if result.Deleted == nil || result.TimedOut || len(result.Failures) != 0 {
-		return fmt.Errorf("opensearch: incomplete flush of %s (timed out %t, %d failures)", index.Name, result.TimedOut, len(result.Failures))
+	if result.Deleted == nil || result.TimedOut || len(result.Failures) != 0 || result.Conflicts != 0 {
+		return fmt.Errorf("opensearch: incomplete flush of %s (timed out %t, %d failures, %d conflicts)", name, result.TimedOut, len(result.Failures), result.Conflicts)
+	}
+	if result.Total != nil && *result.Total != *result.Deleted {
+		return fmt.Errorf("opensearch: incomplete flush of %s (deleted %d of %d)", name, *result.Deleted, *result.Total)
 	}
 	return nil
 }

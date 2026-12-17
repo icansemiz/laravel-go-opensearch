@@ -17,7 +17,7 @@ type Client struct {
 	HTTP *httpclient.Client
 }
 
-// Restrict every request, including flush and delete, to a single index.
+// Reject wildcard and multi-name expressions. Index management also resolves aliases.
 var indexName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,254}$`)
 
 func ValidName(name string) bool { return indexName.MatchString(name) }

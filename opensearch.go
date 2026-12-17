@@ -145,11 +145,7 @@ func (e *Engine) resolve(ctx context.Context, index string) (*Engine, error) {
 	}
 	cfg := e.cfg
 	cfg.Resolve = nil
-	settings, err := normalize(cfg.Settings, false)
-	if err != nil {
-		return nil, err
-	}
-	cfg.Settings = settings
+	cfg.Settings = cloneSettings(cfg.Settings)
 	if err := e.cfg.Resolve(ctx, index, &cfg); err != nil {
 		return nil, fmt.Errorf("opensearch: loading configuration: %w", err)
 	}

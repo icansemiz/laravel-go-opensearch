@@ -159,9 +159,11 @@ func TestReindexRecovery(t *testing.T) {
 		{"refresh", refresh, httpclienttest.Status(503), "HTTP 503"},
 		{"count", count, httpclienttest.Status(403), "HTTP 403"},
 		{"malformed count", count, httpclienttest.Text("{"), "json"},
+		{"missing shard status", count, httpclienttest.Text(`{"count":0}`), "unable to verify"},
 		{"settings", readSettings, httpclienttest.Status(503), "HTTP 503"},
+		{"unknown shard count", readSettings, httpclienttest.Text(`{"` + oldIndex + `":{"settings":{}}}`), "missing primary shards"},
 		{"missing shard", readSettings, httpclienttest.Text(`{"` + oldIndex + `":{"settings":{"index.number_of_shards":"2"}}}`), "missing primary shards"},
-		{"already blocked", readSettings, httpclienttest.Text(`{"` + oldIndex + `":{"settings":{"index.blocks.write":"true"}}}`), "already write-blocked"},
+		{"already blocked", readSettings, httpclienttest.Text(`{"` + oldIndex + `":{"settings":{"index.number_of_shards":"1","index.blocks.write":"true"}}}`), "already write-blocked"},
 		{"block failed", block, httpclienttest.Status(403), "HTTP 403"},
 		{"writes pending", block, httpclienttest.Text(`{"acknowledged":true,"shards_acknowledged":false}`), "could not drain writes"},
 		{"verify", verify, httpclienttest.Status(503), "HTTP 503"},
@@ -211,7 +213,7 @@ func TestReindexCommand(t *testing.T) {
 	ack := httpclienttest.Text(`{"acknowledged":true}`)
 	fake := httpclienttest.New(client).Respond("*", httpclienttest.NewSequence(
 		managedAlias(), primaryStats(42), ack, httpclienttest.Text(`{"_shards":{"failed":0}}`),
-		httpclienttest.Text(`{"count":0}`), httpclienttest.Text(`{"`+oldIndex+`":{"settings":{"index.number_of_shards":"1"}}}`),
+		httpclienttest.Text(`{"count":0,"_shards":{"failed":0}}`), httpclienttest.Text(`{"`+oldIndex+`":{"settings":{"index.number_of_shards":"1"}}}`),
 		ack, primaryStats(42), ack, ack,
 	))
 	client.Command("help opensearch:reindex").AssertSuccessful().AssertOutputContains("Rebuild a searchable model")
