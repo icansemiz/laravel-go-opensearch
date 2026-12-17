@@ -1,6 +1,6 @@
 module github.com/icansemiz/laravel-go-opensearch
 
-go 1.27
+go 1.27.1
 
 require go.laravel.com v0.3.0
 

@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/icansemiz/laravel-go-opensearch/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/icansemiz/laravel-go-opensearch/actions/workflows/test.yml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/icansemiz/laravel-go-opensearch.svg)](https://pkg.go.dev/github.com/icansemiz/laravel-go-opensearch)
-[![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](go.mod)
+[![Go 1.27.1+](https://img.shields.io/badge/Go-1.27.1%2B-00ADD8?logo=go&logoColor=white)](go.mod)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE.md)
 [![Statement coverage on main](https://raw.githubusercontent.com/icansemiz/laravel-go-opensearch/badges/coverage.svg)](#tests)
 
@@ -20,7 +20,7 @@ Run this command from the directory containing your application's `go.mod` to in
 go get github.com/icansemiz/laravel-go-opensearch@v0.1.0
 ```
 
-The module requires Go 1.27 and depends on `go.laravel.com` v0.3.0. We tested v0.1.0 with OpenSearch 2.19.8. This version supports text search. Semantic search, hybrid search and models with `SearchEmbeddingDimensions` are unsupported.
+This checkout requires Go 1.27.1 or later. The v0.1.0 tag accepts Go 1.27.0, which can [deadlock in `database/sql` during concurrent reads](https://github.com/golang/go/commit/843a92e3b643e8fc3e4a89f65677558cf945e839). The module depends on `go.laravel.com` v0.3.0. We tested with OpenSearch 2.19.8. This version supports text search. Semantic search, hybrid search and models with `SearchEmbeddingDimensions` are unsupported.
 
 > [!WARNING]
 > In v0.1.0, `search:flush` and `search:import --fresh` can erase documents from every index behind a shared alias. Use a dedicated index per model and environment. Verify the target before clearing it. The [unreleased changes](CHANGELOG.md#unreleased) add checks for shared and external aliases.
@@ -321,7 +321,7 @@ With the v0.1.0 driver on a single local OpenSearch node, importing one million 
 
 Each latency value is the median of three per-round percentiles. Each `Get` call searches a brand and prefix with two filters and loads 20 models from in-memory SQLite. The test uses a fixed set of 100 queries and excludes application HTTP handling. These measurements describe this workload and do not establish a production capacity limit.
 
-[See the environment, individual runs and test output](benchmarks/2026-12-15.md). Run these opt-in tests separately on a local service with spare capacity. Each creates and removes its own temporary index.
+[See the environment, individual runs and test output](benchmarks/2026-12-15.md). Run these opt-in tests separately on a local service with spare capacity. Each creates and removes its own temporary index. Use a patched Go toolchain even when reproducing the original v0.1.0 run.
 
 ```sh
 OPENSEARCH_TEST_URL=http://127.0.0.1:9200 go test -tags=benchmark -run '^TestMillionProducts$' -count=1 -timeout=30m -v ./integration

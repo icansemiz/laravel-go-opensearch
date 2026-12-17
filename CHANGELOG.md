@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Require Go 1.27.1 or later to include the [concurrent SQL row closing fix](https://github.com/golang/go/commit/843a92e3b643e8fc3e4a89f65677558cf945e839). Give each benchmark worker its own Laravel database context and reserve time for index cleanup before the test deadline.
 - Check the target before `search:flush`, `search:import --fresh`, mapping updates and live index settings changes. Flushing a shared alias could previously clear multiple indexes. Maintenance now requires permission to read alias metadata and targets a single verified backing index.
 - Stop a flush or rebuild when shard verification is incomplete. Report version conflicts and incomplete deletions.
 - Reject repeated `index.` prefixes and keep nested settings isolated across configuration reads and resolver calls.

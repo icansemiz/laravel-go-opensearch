@@ -4,7 +4,7 @@ Start with the [package layout](README.md#contributing) to find the code and tes
 
 ## Set up the module
 
-Install Go 1.27 and clone your fork. Run the following commands in the directory containing this module's `go.mod`.
+Install Go 1.27.1 or later and clone your fork. CI uses the latest available Go 1.27 patch. Run the following commands in the directory containing this module's `go.mod`.
 
 ```sh
 go mod download
@@ -54,7 +54,7 @@ If the service requires credentials, set `OPENSEARCH_TEST_USERNAME` and `OPENSEA
 
 Run the default suite and the live suite after changing an index management command. The default coverage check excludes live tests and benchmarks.
 
-The [million-product benchmark](README.md#one-million-synthetic-products) runs separately. Use it for performance work on a service with spare capacity.
+The [million-product benchmark](README.md#one-million-synthetic-products) runs separately. Use it for performance work on a service with spare capacity. Each worker uses `db.Concurrent(ctx)` within the test transaction. The load test reserves part of the test deadline for cleanup. If the process is killed, use the exact name from `Using temporary index` in the test log to check for leftovers. Verify the alias and backing index before removing that test index.
 
 ## Commit messages
 

@@ -149,6 +149,13 @@ func TestMillionProductsConcurrent(t *testing.T) {
 
 func runSearchLoad(t *testing.T, ctx context.Context, label string, perWorker int) {
 	t.Helper()
+	// Reserve time to remove the test index before the test binary times out.
+	if deadline, ok := t.Deadline(); ok {
+		reserve := min(30*time.Second, time.Until(deadline)/10)
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, deadline.Add(-reserve))
+		defer cancel()
+	}
 	const workers = 100
 	n := workers * perWorker
 	latency := make([]time.Duration, n)
@@ -159,20 +166,35 @@ func runSearchLoad(t *testing.T, ctx context.Context, label string, perWorker in
 	start := make(chan struct{})
 	for worker := range workers {
 		done.Go(func() {
+			workerCtx := db.Concurrent(ctx)
 			ready.Done()
 			<-start
 			for i := range perWorker {
+				if workerCtx.Err() != nil {
+					return
+				}
 				// Each worker starts with a different brand and owns its result slots.
 				slot := worker*perWorker + i
-				latency[slot], failures[slot] = productSearch(ctx, (worker+i)%100)
+				latency[slot], failures[slot] = productSearch(workerCtx, (worker+i)%100)
 			}
 		})
 	}
 	ready.Wait()
+	finished := make(chan struct{})
+	go func() {
+		done.Wait()
+		close(finished)
+	}()
 	begin := time.Now()
 	close(start)
-	done.Wait()
+	select {
+	case <-finished:
+	case <-ctx.Done():
+	}
 	elapsed := time.Since(begin)
+	if err := ctx.Err(); err != nil {
+		t.Fatalf("%s: stopped before all workers finished: %v", label, err)
+	}
 
 	var first error
 	failed := 0
