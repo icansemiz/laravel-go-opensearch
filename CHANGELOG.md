@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.1.1
+
+This release prevents accidental deletion across multiple indexes behind a shared alias. Existing driver-managed indexes need no rebuild for this release.
 
 - Require Go 1.27.1 or later to include the [concurrent SQL row closing fix](https://github.com/golang/go/commit/843a92e3b643e8fc3e4a89f65677558cf945e839). Give each benchmark worker its own Laravel database context and reserve time for index cleanup before the test deadline.
 - Check the target before `search:flush`, `search:import --fresh`, mapping updates and live index settings changes. Flushing a shared alias could previously clear multiple indexes. Maintenance now requires permission to read alias metadata and targets a single verified backing index.

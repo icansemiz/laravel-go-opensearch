@@ -17,15 +17,15 @@ Import existing rows in batches, keep the index in sync with model changes, and 
 Run this command from the directory containing your application's `go.mod` to install the latest tagged release.
 
 ```sh
-go get github.com/icansemiz/laravel-go-opensearch@v0.1.0
+go get github.com/icansemiz/laravel-go-opensearch@v0.1.1
 ```
 
-This checkout requires Go 1.27.1 or later. The v0.1.0 tag accepts Go 1.27.0, which can [deadlock in `database/sql` during concurrent reads](https://github.com/golang/go/commit/843a92e3b643e8fc3e4a89f65677558cf945e839). The module depends on `go.laravel.com` v0.3.0. We tested with OpenSearch 2.19.8. This version supports text search. Semantic search, hybrid search and models with `SearchEmbeddingDimensions` are unsupported.
+Version 0.1.1 requires Go 1.27.1 or later and depends on `go.laravel.com` v0.3.0. We tested with OpenSearch 2.19.8. This version supports text search. Semantic search, hybrid search and models with `SearchEmbeddingDimensions` are unsupported.
 
 > [!WARNING]
-> In v0.1.0, `search:flush` and `search:import --fresh` can erase documents from every index behind a shared alias. Use a dedicated index per model and environment. Verify the target before clearing it. The [unreleased changes](CHANGELOG.md#unreleased) add checks for shared and external aliases.
+> In v0.1.0, `search:flush` and `search:import --fresh` can erase documents from every index behind a shared alias. Upgrade to v0.1.1 before running these commands. Check [maintenance permissions and alias requirements](#choosing-an-index-for-maintenance). Existing driver-managed indexes need no rebuild for this upgrade.
 
-To test the unreleased changes in an application, follow the [workspace instructions](CONTRIBUTING.md#use-a-local-checkout-in-an-application).
+See the [v0.1.1 changelog](CHANGELOG.md#v011) for the full list of fixes. To try a local checkout, follow the [workspace instructions](CONTRIBUTING.md#use-a-local-checkout-in-an-application).
 
 ## Quick start
 
@@ -236,7 +236,7 @@ Run `search:index` and reimport after adding fields. For [incompatible mapping c
 
 Use `GET /shop_dev_products/_alias` to check the target. A managed alias points to one index named `shop_dev_products-v-<16 hex digits>` with `is_write_index` set to `true`. Keep that index dedicated to the alias.
 
-The **unreleased** driver checks the target before updating mappings or live index settings, flushing, or running a fresh import. It accepts a concrete index without aliases or a single managed alias. It refuses shared, filtered and external aliases. These operations need permission to read alias metadata and perform the requested operation on the backing index. Schedule maintenance operations one at a time for each index.
+Since v0.1.1, the driver checks the target before updating mappings or live index settings, flushing, or running a fresh import. It accepts a concrete index without aliases or a single managed alias. It refuses shared, filtered and external aliases. These operations need permission to read alias metadata and perform the requested operation on the backing index. Schedule maintenance operations one at a time for each index.
 
 ### Synchronizing bulk changes
 
