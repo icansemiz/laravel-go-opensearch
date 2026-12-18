@@ -3,7 +3,7 @@ name: Tests
 on:
   push:
     branches-ignore: [badges]
-    tags: ['v*']
+    tags: ['v*.*.*']
   pull_request:
 
 permissions:
@@ -12,13 +12,16 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       coverage: ${{ steps.coverage.outputs.percent }}
+    env:
+      GOWORK: "off"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.x'
           check-latest: true
@@ -36,13 +39,15 @@ jobs:
     # Publish a measured drop too, but never give pull requests a write token.
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
+          github.repository == 'icansemiz/laravel-go-opensearch' &&
           github.ref == 'refs/heads/main' && needs.test.outputs.coverage != '' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    timeout-minutes: 5
     concurrency: coverage-badge
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Publish coverage for the current main commit
         env:
           PERCENT: ${{ needs.test.outputs.coverage }}
@@ -80,3 +85,29 @@ jobs:
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -m "ci(coverage): update statement coverage badge to $PERCENT%"
           git push origin HEAD:refs/heads/badges
+
+  release:
+    if: github.repository == 'icansemiz/laravel-go-opensearch' && github.event_name == 'push' && github.ref_type == 'tag'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish the tested tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          notes=".github/releases/$tag.md"
+          [[ -s "$notes" && ! -L "$notes" ]]
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exit 0
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$tag — OpenSearch for Laravel Go" --notes-file "$notes"
