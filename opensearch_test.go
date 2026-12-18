@@ -5,11 +5,13 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/httpclienttest"
 	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
 	"go.laravel.com/search"
 
 	"github.com/icansemiz/laravel-go-opensearch"
@@ -24,7 +26,8 @@ func TestLaravelSearch(t *testing.T) {
 		Respond("https://search.test/proxy/tests_products/_search",
 			httpclienttest.Text(`{"hits":{"hits":[{"_id":"42"},{"_id":"7"}]}}`))
 
-	keys, err := search.Query[testapp.Product]("Red app").WhereEq("active", true).
+	keys, err := search.Query[testapp.Product]("Red app").
+		WhereEqIf(true, "active", false).WhereEqIf(false, "category", "Fruit").
 		WhereGe("price", 10).OrderBy("name").Limit(5).Keys(client.Context())
 	if err != nil || !reflect.DeepEqual(keys, []any{int64(42), int64(7)}) {
 		t.Fatalf("keys = %v, err = %v", keys, err)
@@ -41,7 +44,7 @@ func TestLaravelSearch(t *testing.T) {
 				"query": "Red app", "fields": []any{"name^3"}, "type": "bool_prefix", "operator": "and",
 			}},
 			"filter": []any{
-				map[string]any{"term": map[string]any{"active": true}},
+				map[string]any{"term": map[string]any{"active": false}},
 				map[string]any{"range": map[string]any{"price": map[string]any{"gte": float64(10)}}},
 			},
 		}},
@@ -50,6 +53,37 @@ func TestLaravelSearch(t *testing.T) {
 	}
 	if !reflect.DeepEqual(req.Data(), want) {
 		t.Fatalf("unexpected request %s", req.Body)
+	}
+}
+
+func TestSearchSortsByTimestampAndKey(t *testing.T) {
+	type Article struct {
+		model.Model
+
+		ID        int64     `json:"id"`
+		Title     string    `json:"title" search:"text"`
+		CreatedAt time.Time `json:"created_at" search:"sortable"`
+	}
+	client := testapp.New(t, laraveltest.OptionFunc(func(_ testing.TB, options *laravel.Options) {
+		options.Searchable = []any{Article{}}
+	}))
+	fake := httpclienttest.New(client).Respond("*", httpclienttest.Text(`{"hits":{"hits":[]}}`))
+	articles := search.Query[Article]("")
+	for i, test := range []struct {
+		query     *search.Builder[Article]
+		direction string
+	}{
+		{articles.Latest(), "desc"},
+		{articles.Oldest(), "asc"},
+	} {
+		if _, err := test.query.Keys(client.Context()); err != nil {
+			t.Fatal(err)
+		}
+		fake.AssertSentCount(i + 1)
+		want := []any{map[string]any{"created_at": test.direction}, map[string]any{"id": "desc"}}
+		if got := fake.Sent()[i].Data()["sort"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("sort = %v, want %v", got, want)
+		}
 	}
 }
 

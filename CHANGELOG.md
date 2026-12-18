@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Update `go.laravel.com` to v0.4.0. Existing OpenSearch settings and indexes need no changes.
+- Verify conditional filters with `WhereEqIf` and primary key tie-breaking when `Latest()` and `Oldest()` sort by `created_at`.
+
 ## v0.1.1
 
 This release prevents accidental deletion across multiple indexes behind a shared alias. Existing driver-managed indexes need no rebuild for this release.

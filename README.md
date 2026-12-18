@@ -20,7 +20,9 @@ Run this command from the directory containing your application's `go.mod` to in
 go get github.com/icansemiz/laravel-go-opensearch@v0.1.1
 ```
 
-Version 0.1.1 requires Go 1.27.1 or later and depends on `go.laravel.com` v0.3.0. We tested with OpenSearch 2.19.8. This version supports text search. Semantic search, hybrid search and models with `SearchEmbeddingDimensions` are unsupported.
+Use Go 1.27.1 or later. The `main` branch requires `go.laravel.com` v0.4.0. The v0.1.1 tag declares v0.3.0 in [its go.mod](https://github.com/icansemiz/laravel-go-opensearch/blob/v0.1.1/go.mod). If your application uses v0.3.0, review the [Laravel upgrade guide](https://github.com/laravel/go-framework/blob/v0.4.0/docs/upgrade.md#v0-4-0) before switching to `main`.
+
+We tested with OpenSearch 2.19.8. The driver supports text search. Semantic search, hybrid search and models with `SearchEmbeddingDimensions` are unsupported.
 
 See the [v0.1.1 changelog](CHANGELOG.md#v011) for the full list of fixes. To try a local checkout, follow the [workspace instructions](CONTRIBUTING.md#use-a-local-checkout-in-an-application).
 
@@ -87,6 +89,8 @@ if err != nil {
 }
 return web.JSON(products)
 ```
+
+With Laravel for Go v0.4.0, use `WhereEqIf(category != "", "category", category)` to apply an optional category filter. The first argument controls whether to add the filter, so `WhereEqIf(true, "active", false)` finds inactive products. To sort by date with `Latest()` or `Oldest()`, add a `created_at` column tagged `search:"sortable"` to your model.
 
 Use `Get(r)`, `First(r)` or `Keys(r)` for other result shapes. Laravel loads the matching models from the database in the order returned by OpenSearch.
 

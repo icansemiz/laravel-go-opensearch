@@ -63,6 +63,8 @@ func TestOpenSearchIntegration(t *testing.T) {
 		t.Fatalf("last cursor page = %+v, error = %v", end, err)
 	}
 
+	assertCount(all.WhereEqIf(true, "active", false), 1)
+	assertCount(all.WhereEqIf(false, "active", false), 3)
 	assertCount(all.WhereEq("name", "Red apple"), 1)
 	assertCount(all.WhereEq("name", "red apple"), 0)
 	assertCount(all.WhereIn("id", []int64{first.ID, second.ID}).WhereNotIn("name", []string{"Green apple"}), 1)

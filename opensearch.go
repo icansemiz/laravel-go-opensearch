@@ -50,8 +50,8 @@ func (p provider) Register(app *laravel.Registrar) error {
 	env := app.Env()
 	cfg := Config{
 		Host:     env.String("OPENSEARCH_HOST", "http://localhost:9200"),
-		Username: env.String("OPENSEARCH_USERNAME", ""),
-		Password: env.String("OPENSEARCH_PASSWORD", ""),
+		Username: env.String("OPENSEARCH_USERNAME"),
+		Password: env.String("OPENSEARCH_PASSWORD"),
 		Timeout:  env.Value("OPENSEARCH_TIMEOUT", 30*time.Second, time.ParseDuration),
 		Refresh:  env.String("OPENSEARCH_REFRESH", "false"),
 		Settings: Settings{},
@@ -61,7 +61,7 @@ func (p provider) Register(app *laravel.Registrar) error {
 		"number_of_replicas": "OPENSEARCH_REPLICAS",
 	} {
 		if _, ok := env.Lookup(variable); ok {
-			cfg.Settings[key] = env.Int(variable, 0)
+			cfg.Settings[key] = env.Int(variable)
 		}
 	}
 	if interval, ok := env.Lookup("OPENSEARCH_REFRESH_INTERVAL"); ok {
