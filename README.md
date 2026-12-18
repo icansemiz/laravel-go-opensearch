@@ -17,14 +17,14 @@ Import existing rows in batches, keep the index in sync with model changes, and 
 Run this command from the directory containing your application's `go.mod` to install the latest tagged release.
 
 ```sh
-go get github.com/icansemiz/laravel-go-opensearch@v0.1.1
+go get github.com/icansemiz/laravel-go-opensearch@v0.2.0
 ```
 
-Use Go 1.27.1 or later. The `main` branch requires `go.laravel.com` v0.4.0. The v0.1.1 tag declares v0.3.0 in [its go.mod](https://github.com/icansemiz/laravel-go-opensearch/blob/v0.1.1/go.mod). If your application uses v0.3.0, review the [Laravel upgrade guide](https://github.com/laravel/go-framework/blob/v0.4.0/docs/upgrade.md#v0-4-0) before switching to `main`.
+Driver v0.2.0 requires Go 1.27.1 or later and `go.laravel.com` v0.4.0. If your application uses Laravel for Go v0.3.0, review the [Laravel upgrade guide](https://github.com/laravel/go-framework/blob/v0.4.0/docs/upgrade.md#v0-4-0) before updating.
 
 We tested with OpenSearch 2.19.8. The driver supports text search. Semantic search, hybrid search and models with `SearchEmbeddingDimensions` are unsupported.
 
-See the [v0.1.1 changelog](CHANGELOG.md#v011) for the full list of fixes. To try a local checkout, follow the [workspace instructions](CONTRIBUTING.md#use-a-local-checkout-in-an-application).
+See the [v0.2.0 changelog](CHANGELOG.md#v020) for the changes in this release. To try a local checkout, follow the [workspace instructions](CONTRIBUTING.md#use-a-local-checkout-in-an-application).
 
 ## Quick start
 

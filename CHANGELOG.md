@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.0
 
 - Update `go.laravel.com` to v0.4.0. Existing OpenSearch settings and indexes need no changes.
 - Verify conditional filters with `WhereEqIf` and primary key tie-breaking when `Latest()` and `Oldest()` sort by `created_at`.
